@@ -90,6 +90,11 @@ fn run_loop(
 }
 
 fn handle_action(app: &mut App, action: Action) {
+    // Clear status message on any keypress
+    if !matches!(action, Action::None) {
+        app.status_message = None;
+    }
+
     match &app.mode {
         AppMode::Normal => handle_normal_action(app, action),
         AppMode::Command(_) => handle_command_action(app, action),
