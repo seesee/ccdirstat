@@ -61,7 +61,7 @@ fn run_loop(
 
         terminal.draw(|frame| {
             let area = frame.area();
-            let treemap_height = (area.height.saturating_sub(2)) as f64 * 2.0;
+            let treemap_height = (area.height.saturating_sub(3)) as f64 * 2.0; // subtract breadcrumb + status + hints
             let treemap_width = if app.show_tree_panel {
                 (area.width as f64 * 0.7).floor()
             } else {

@@ -33,6 +33,8 @@ pub struct App {
     pub selected: Option<usize>,
     pub zoom_root: usize,
     pub layout: Vec<LayoutRect>,
+    /// Indices into `layout` for direct children of zoom_root (navigable blocks).
+    pub top_level_indices: Vec<usize>,
     pub status_message: Option<String>,
     pub exclude_patterns: Vec<String>,
     pub no_trash: bool,
@@ -69,6 +71,7 @@ impl App {
             selected: None,
             zoom_root: 0,
             layout: Vec::new(),
+            top_level_indices: Vec::new(),
             status_message: None,
             exclude_patterns,
             no_trash,
@@ -195,26 +198,53 @@ impl App {
     fn recompute_layout(&mut self) {
         if self.layout_width <= 0.0 || self.layout_height <= 0.0 {
             self.layout = Vec::new();
+            self.top_level_indices = Vec::new();
             return;
         }
 
         self.layout = Vec::new();
-        self.layout_recursive(self.zoom_root, 0.0, 0.0, self.layout_width, self.layout_height, 0);
+        self.top_level_indices = Vec::new();
 
-        // Auto-select first item if nothing selected or selection not in layout
-        let sel_in_layout = self.selected
-            .map(|s| self.layout.iter().any(|r| r.node_index == s))
+        // First, squarify direct children to get top-level rects
+        let children = self.tree.children_sorted_by_size(self.zoom_root);
+        let items: Vec<(usize, u64)> = children
+            .iter()
+            .map(|&c| (c, self.tree.node(c).size))
+            .collect();
+
+        let top_rects = squarify(&items, 0.0, 0.0, self.layout_width, self.layout_height);
+
+        for rect in &top_rects {
+            let idx = self.layout.len();
+            self.top_level_indices.push(idx);
+            self.layout.push(rect.clone());
+
+            // Recurse into directories for nested visualization
+            let child_node = self.tree.node(rect.node_index);
+            if child_node.kind == NodeKind::Directory && !child_node.children.is_empty() {
+                let inset = 1.0;
+                let inner_x = rect.x + inset;
+                let inner_y = rect.y + inset;
+                let inner_w = rect.w - inset * 2.0;
+                let inner_h = rect.h - inset * 2.0;
+                if inner_w > 3.0 && inner_h > 2.0 {
+                    self.layout_recursive(rect.node_index, inner_x, inner_y, inner_w, inner_h, 1);
+                }
+            }
+        }
+
+        // Auto-select first top-level item if selection not in top-level set
+        let sel_is_top = self.selected
+            .map(|s| self.top_level_indices.iter().any(|&i| self.layout[i].node_index == s))
             .unwrap_or(false);
-        if !sel_in_layout && !self.layout.is_empty() {
-            self.selected = Some(self.layout[0].node_index);
+        if !sel_is_top && !self.top_level_indices.is_empty() {
+            self.selected = Some(self.layout[self.top_level_indices[0]].node_index);
         }
     }
 
-    /// Recursively squarify children into nested rects.
-    /// `depth` tracks nesting level to limit recursion and leave space for borders.
+    /// Recursively squarify children into nested rects (depth > 0 only).
+    /// These are non-navigable nested blocks for visual context.
     fn layout_recursive(&mut self, node: usize, x: f64, y: f64, w: f64, h: f64, depth: usize) {
-        // Stop recursion if rect is too small or too deep
-        // Minimum useful rect: 3 pixels wide, 2 pixels tall (one terminal cell)
         if w < 3.0 || h < 2.0 || depth > 8 {
             return;
         }
@@ -235,9 +265,8 @@ impl App {
             self.layout.push(rect.clone());
 
             let child_node = self.tree.node(rect.node_index);
-            // Recurse into directories that have children, inset slightly for visual nesting
             if child_node.kind == NodeKind::Directory && !child_node.children.is_empty() {
-                let inset = 1.0; // 1 pixel border on each side
+                let inset = 1.0;
                 let inner_x = rect.x + inset;
                 let inner_y = rect.y + inset;
                 let inner_w = rect.w - inset * 2.0;
@@ -326,20 +355,24 @@ impl App {
         }
     }
 
+    /// Navigate selection between top-level blocks only.
     pub fn move_selection(&mut self, dx: i32, dy: i32) {
-        if self.layout.is_empty() {
+        if self.top_level_indices.is_empty() {
             return;
         }
 
+        // Get top-level rects only
+        let top_rects: Vec<&LayoutRect> = self.top_level_indices
+            .iter()
+            .map(|&i| &self.layout[i])
+            .collect();
+
         let current_rect = self.selected.and_then(|sel| {
-            self.layout.iter().find(|r| r.node_index == sel).cloned()
+            top_rects.iter().find(|r| r.node_index == sel).copied()
         });
 
         let Some(cur) = current_rect else {
-            // Nothing selected, pick first
-            if !self.layout.is_empty() {
-                self.selected = Some(self.layout[0].node_index);
-            }
+            self.selected = Some(top_rects[0].node_index);
             return;
         };
 
@@ -348,7 +381,7 @@ impl App {
 
         let mut best: Option<(f64, usize)> = None;
 
-        for rect in &self.layout {
+        for rect in &top_rects {
             if rect.node_index == cur.node_index {
                 continue;
             }
@@ -359,7 +392,6 @@ impl App {
             let ddx = rx - cx;
             let ddy = ry - cy;
 
-            // Check that movement is in the correct direction
             let in_direction = match (dx, dy) {
                 (1, 0) => ddx > 0.0,
                 (-1, 0) => ddx < 0.0,

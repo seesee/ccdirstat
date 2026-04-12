@@ -13,9 +13,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),
-            Constraint::Min(3),
-            Constraint::Length(1),
+            Constraint::Length(1), // breadcrumbs
+            Constraint::Min(3),   // treemap
+            Constraint::Length(1), // status bar
+            Constraint::Length(1), // nav hints
         ])
         .split(area);
 
@@ -34,6 +35,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
 
     status_bar::StatusBarWidget::new(app).render(chunks[2], frame.buffer_mut());
+    draw_nav_hints(frame, app, chunks[3]);
 
     match &app.mode {
         AppMode::Command(text) => draw_command_bar(frame, ":", text, area),
@@ -91,6 +93,60 @@ fn draw_breadcrumbs(frame: &mut Frame, app: &App, area: Rect) {
             frame.buffer_mut().set_string(x, area.y, display, style);
             x += display.len() as u16;
         }
+    }
+}
+
+fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
+    let bg = Style::default().bg(Color::Rgb(30, 30, 30));
+    let key_style = Style::default().fg(Color::Yellow).bg(Color::Rgb(30, 30, 30)).add_modifier(Modifier::BOLD);
+    let desc_style = Style::default().fg(Color::DarkGray).bg(Color::Rgb(30, 30, 30));
+
+    // Fill background
+    for x in area.x..area.x + area.width {
+        if let Some(cell) = frame.buffer_mut().cell_mut(Position { x, y: area.y }) {
+            cell.set_char(' ').set_style(bg);
+        }
+    }
+
+    let can_go_back = app.zoom_root != app.tree.root();
+    let sel_is_dir = app.selected_node()
+        .map(|n| app.tree.node(n).kind == crate::tree::NodeKind::Directory)
+        .unwrap_or(false);
+
+    let mut hints: Vec<(&str, &str)> = Vec::new();
+    hints.push(("←↑↓→", "navigate"));
+    if sel_is_dir {
+        hints.push(("Enter", "open"));
+    }
+    if can_go_back {
+        hints.push(("Bksp", "back"));
+    }
+    hints.push(("d", "delete"));
+    hints.push(("m", "move"));
+    hints.push(("Space", "mark"));
+    hints.push(("Tab", "tree"));
+    hints.push(("?", "help"));
+    hints.push(("q", "quit"));
+
+    let mut x = area.x + 1;
+    for (i, (key, desc)) in hints.iter().enumerate() {
+        if i > 0 {
+            if x < area.x + area.width {
+                frame.buffer_mut().set_string(x, area.y, " ", desc_style);
+                x += 1;
+            }
+        }
+        let key_len = key.len() as u16;
+        let desc_len = desc.len() as u16;
+        if x + key_len + 1 + desc_len > area.x + area.width {
+            break;
+        }
+        frame.buffer_mut().set_string(x, area.y, key, key_style);
+        x += key_len;
+        frame.buffer_mut().set_string(x, area.y, " ", desc_style);
+        x += 1;
+        frame.buffer_mut().set_string(x, area.y, desc, desc_style);
+        x += desc_len;
     }
 }
 
