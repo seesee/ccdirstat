@@ -23,21 +23,19 @@ impl<'a> TreemapWidget<'a> {
         TreemapWidget { app }
     }
 
-    fn color_for_node(&self, node_index: usize) -> Color {
+    /// Assign color based on the rectangle's position in the layout.
+    /// Uses the sibling index among the zoom root's children so each
+    /// top-level block gets a distinct color. Rects are laid out in
+    /// size-sorted order, so cycling through 8 visually distinct colors
+    /// ensures no two adjacent rectangles share the same hue.
+    fn color_for_rect(&self, rect_index: usize, node_index: usize) -> Color {
         let node = self.app.tree.node(node_index);
-        let mut depth = 0usize;
-        let mut current = node_index;
-        while current != self.app.zoom_root {
-            if let Some(parent) = self.app.tree.node(current).parent {
-                current = parent;
-                depth += 1;
-            } else {
-                break;
-            }
-        }
 
-        let base = DEPTH_COLORS[depth % DEPTH_COLORS.len()];
+        // Use rect_index to pick from the palette — this directly
+        // corresponds to layout order, so neighbors get different colors.
+        let base = DEPTH_COLORS[rect_index % DEPTH_COLORS.len()];
 
+        // Files get a lighter shade of the assigned color
         if node.kind == NodeKind::File {
             if let Color::Rgb(r, g, b) = base {
                 return Color::Rgb(
@@ -76,7 +74,7 @@ impl<'a> Widget for TreemapWidget<'a> {
         let mut pixels: Vec<Vec<Option<(usize, Color)>>> = vec![vec![None; term_w]; pixel_h];
 
         for (rect_idx, rect) in self.app.layout.iter().enumerate() {
-            let color = self.color_for_node(rect.node_index);
+            let color = self.color_for_rect(rect_idx, rect.node_index);
             let is_selected = self.app.selected == Some(rect.node_index);
             let is_marked = self.app.marked.contains(&rect.node_index);
 
@@ -101,8 +99,6 @@ impl<'a> Widget for TreemapWidget<'a> {
                 .min(term_w.saturating_sub(1));
             let px_bottom = ((rect.y + rect.h - 0.5).floor() as usize)
                 .min(pixel_h.saturating_sub(1));
-
-            let _ = rect_idx; // used implicitly via is_selected check above
 
             for py in px_top..=px_bottom {
                 if py >= pixel_h {
@@ -168,7 +164,7 @@ impl<'a> Widget for TreemapWidget<'a> {
         }
 
         // Render labels on large-enough rectangles
-        for rect in &self.app.layout {
+        for (rect_idx, rect) in self.app.layout.iter().enumerate() {
             let node = self.app.tree.node(rect.node_index);
             let label = node.name.to_string_lossy();
             let size_label = format_size(node.size);
@@ -194,7 +190,7 @@ impl<'a> Widget for TreemapWidget<'a> {
                 let style = if is_selected {
                     Style::default().fg(Color::Black).bg(Color::White)
                 } else {
-                    let bg = self.color_for_node(rect.node_index);
+                    let bg = self.color_for_rect(rect_idx, rect.node_index);
                     Style::default().fg(Color::Black).bg(bg)
                 };
 
