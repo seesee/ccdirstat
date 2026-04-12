@@ -1,5 +1,5 @@
 use crate::scanner::{spawn_scanner, ScanMessage};
-use crate::tree::{FileTree, NodeKind, ScanState};
+use crate::tree::{FileTree, NodeKind};
 use crate::treemap::{squarify, LayoutRect};
 use crossbeam_channel::Receiver;
 use std::collections::HashMap;
@@ -44,6 +44,7 @@ pub struct App {
     last_layout_update: Option<Instant>,
     layout_width: f64,
     layout_height: f64,
+    layout_dirty: bool,
 }
 
 impl App {
@@ -78,6 +79,7 @@ impl App {
             last_layout_update: None,
             layout_width: 0.0,
             layout_height: 0.0,
+            layout_dirty: true,
         }
     }
 
@@ -114,7 +116,7 @@ impl App {
             };
             if should_update {
                 self.tree.propagate_sizes();
-                self.recompute_layout();
+                self.layout_dirty = true;
                 self.last_layout_update = Some(Instant::now());
             }
         }
@@ -175,13 +177,18 @@ impl App {
     }
 
     pub fn update_layout(&mut self, width: f64, height: f64) {
-        if (width - self.layout_width).abs() > 0.5 || (height - self.layout_height).abs() > 0.5 {
+        let dims_changed = (width - self.layout_width).abs() > 0.5
+            || (height - self.layout_height).abs() > 0.5;
+
+        if dims_changed {
             self.layout_width = width;
             self.layout_height = height;
+            self.layout_dirty = true;
+        }
+
+        if self.layout_dirty {
             self.recompute_layout();
-        } else if !self.scanning {
-            // Always recompute when not scanning and dimensions match
-            // (handles zoom root changes etc.)
+            self.layout_dirty = false;
         }
     }
 
@@ -191,23 +198,59 @@ impl App {
             return;
         }
 
-        let children = self.tree.children_sorted_by_size(self.zoom_root);
+        self.layout = Vec::new();
+        self.layout_recursive(self.zoom_root, 0.0, 0.0, self.layout_width, self.layout_height, 0);
+
+        // Auto-select first item if nothing selected or selection not in layout
+        let sel_in_layout = self.selected
+            .map(|s| self.layout.iter().any(|r| r.node_index == s))
+            .unwrap_or(false);
+        if !sel_in_layout && !self.layout.is_empty() {
+            self.selected = Some(self.layout[0].node_index);
+        }
+    }
+
+    /// Recursively squarify children into nested rects.
+    /// `depth` tracks nesting level to limit recursion and leave space for borders.
+    fn layout_recursive(&mut self, node: usize, x: f64, y: f64, w: f64, h: f64, depth: usize) {
+        // Stop recursion if rect is too small or too deep
+        // Minimum useful rect: 3 pixels wide, 2 pixels tall (one terminal cell)
+        if w < 3.0 || h < 2.0 || depth > 8 {
+            return;
+        }
+
+        let children = self.tree.children_sorted_by_size(node);
+        if children.is_empty() {
+            return;
+        }
+
         let items: Vec<(usize, u64)> = children
             .iter()
             .map(|&c| (c, self.tree.node(c).size))
             .collect();
 
-        self.layout = squarify(&items, 0.0, 0.0, self.layout_width, self.layout_height);
+        let rects = squarify(&items, x, y, w, h);
 
-        // Auto-select first item if nothing selected
-        if self.selected.is_none() && !self.layout.is_empty() {
-            self.selected = Some(self.layout[0].node_index);
+        for rect in &rects {
+            self.layout.push(rect.clone());
+
+            let child_node = self.tree.node(rect.node_index);
+            // Recurse into directories that have children, inset slightly for visual nesting
+            if child_node.kind == NodeKind::Directory && !child_node.children.is_empty() {
+                let inset = 1.0; // 1 pixel border on each side
+                let inner_x = rect.x + inset;
+                let inner_y = rect.y + inset;
+                let inner_w = rect.w - inset * 2.0;
+                let inner_h = rect.h - inset * 2.0;
+                if inner_w > 3.0 && inner_h > 2.0 {
+                    self.layout_recursive(rect.node_index, inner_x, inner_y, inner_w, inner_h, depth + 1);
+                }
+            }
         }
     }
 
     pub fn force_layout_update(&mut self) {
-        self.recompute_layout();
-        self.last_layout_update = Some(Instant::now());
+        self.layout_dirty = true;
     }
 
     pub fn selected_node(&self) -> Option<usize> {
@@ -217,11 +260,10 @@ impl App {
     pub fn zoom_in(&mut self) {
         if let Some(sel) = self.selected {
             let node = self.tree.node(sel);
-            if node.kind == NodeKind::Directory && !node.children.is_empty() {
+            if node.kind == NodeKind::Directory {
                 self.zoom_root = sel;
                 self.selected = None;
-                self.recompute_layout();
-                self.tree.set_scan_state(sel, ScanState::Scanning);
+                self.layout_dirty = true;
             }
         }
     }
@@ -234,19 +276,18 @@ impl App {
         if let Some(p) = parent {
             self.selected = Some(self.zoom_root);
             self.zoom_root = p;
-            self.recompute_layout();
+            self.layout_dirty = true;
         }
     }
 
     pub fn zoom_to_breadcrumb(&mut self, n: usize) {
         let crumbs = self.breadcrumbs();
-        // n is 1-based index
         if n > 0 && n <= crumbs.len() {
             let target = crumbs[n - 1];
             if target != self.zoom_root {
                 self.selected = Some(self.zoom_root);
                 self.zoom_root = target;
-                self.recompute_layout();
+                self.layout_dirty = true;
             }
         }
     }
