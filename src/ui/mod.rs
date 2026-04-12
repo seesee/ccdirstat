@@ -121,6 +121,7 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
     if can_go_back {
         hints.push(("Bksp", "back"));
     }
+    hints.push(("y", "copy path"));
     hints.push(("d", "delete"));
     hints.push(("m", "move"));
     hints.push(("Space", "mark"));
