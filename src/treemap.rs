@@ -57,7 +57,6 @@ fn squarify_recursive(
 
         if worst > best_worst_ratio && row.len() > 1 {
             row.pop();
-            row_area -= areas[i];
             break;
         }
 

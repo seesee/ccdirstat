@@ -1,7 +1,7 @@
 use std::path::Path;
 
 /// Returns true if this path should be skipped entirely during scanning.
-pub fn should_skip(path: &Path) -> bool {
+pub fn should_skip(#[allow(unused)] path: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
         let p = path.to_string_lossy();
