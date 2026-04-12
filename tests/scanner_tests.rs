@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
 use tempfile::TempDir;
 use tuidiskstat::scanner::{spawn_scanner, ScanMessage};
 
@@ -110,4 +112,66 @@ fn test_scanner_max_depth() {
         .filter(|e| e.path.file_name().map(|n| n == "deep.txt").unwrap_or(false))
         .collect();
     assert!(deep.is_empty(), "deep.txt at depth 4 should be excluded by max_depth=2");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_symlinks_have_zero_size() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+
+    // Create a real file with known content
+    fs::write(root.join("real_file.txt"), "x".repeat(1000)).unwrap();
+
+    // Create a symlink pointing to it
+    unix_fs::symlink(root.join("real_file.txt"), root.join("link_to_file.txt")).unwrap();
+
+    // Create a symlink to a directory
+    fs::create_dir(root.join("real_dir")).unwrap();
+    fs::write(root.join("real_dir/inner.txt"), "y".repeat(500)).unwrap();
+    unix_fs::symlink(root.join("real_dir"), root.join("link_to_dir")).unwrap();
+
+    let rx = spawn_scanner(root.to_path_buf(), vec![], None);
+
+    let mut entries = Vec::new();
+    for msg in rx {
+        match msg {
+            ScanMessage::Entry(e) => entries.push(e),
+            ScanMessage::Done => break,
+            ScanMessage::Error(_) => {}
+        }
+    }
+
+    // The real file should have size 1000
+    let real_file: Vec<_> = entries.iter()
+        .filter(|e| e.path.file_name().map(|n| n == "real_file.txt").unwrap_or(false))
+        .collect();
+    assert_eq!(real_file.len(), 1);
+    assert_eq!(real_file[0].size, 1000, "Real file should report actual size");
+
+    // The file symlink should have size 0 and be flagged as symlink
+    let link_file: Vec<_> = entries.iter()
+        .filter(|e| e.path.file_name().map(|n| n == "link_to_file.txt").unwrap_or(false))
+        .collect();
+    assert_eq!(link_file.len(), 1);
+    assert!(link_file[0].is_symlink, "File symlink should be flagged as symlink");
+    assert_eq!(link_file[0].size, 0, "File symlink should have zero size to avoid double-counting");
+
+    // The dir symlink should have size 0 and not cause traversal of its contents
+    let link_dir: Vec<_> = entries.iter()
+        .filter(|e| e.path.file_name().map(|n| n == "link_to_dir").unwrap_or(false))
+        .collect();
+    assert_eq!(link_dir.len(), 1);
+    assert!(link_dir[0].is_symlink, "Dir symlink should be flagged as symlink");
+    assert_eq!(link_dir[0].size, 0, "Dir symlink should have zero size");
+
+    // Nothing inside the symlinked directory should appear (no follow)
+    let inner_via_link: Vec<_> = entries.iter()
+        .filter(|e| e.path.to_string_lossy().contains("link_to_dir/"))
+        .collect();
+    assert!(inner_via_link.is_empty(), "Should not traverse into symlinked directory");
+
+    // Total size should be 1000 (real_file) + 500 (inner.txt) = 1500, NOT 2500+
+    let total: u64 = entries.iter().map(|e| e.size).sum();
+    assert_eq!(total, 1500, "Total should count each file once, symlinks contribute 0");
 }

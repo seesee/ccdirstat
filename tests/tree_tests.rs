@@ -102,3 +102,19 @@ fn test_node_count_and_file_count() {
     assert_eq!(tree.node_count(), 5); // root + docs + 3 files
     assert_eq!(tree.file_count(), 3);
 }
+
+#[test]
+fn test_symlinks_dont_inflate_size() {
+    let mut tree = FileTree::new(PathBuf::from("/home"));
+    let root = tree.root();
+    let dir = tree.add_child(root, OsString::from("docs"), NodeKind::Directory, 0);
+    tree.add_child(dir, OsString::from("real.txt"), NodeKind::File, 1000);
+    // Symlink has size 0 — just like the scanner reports
+    tree.add_child(dir, OsString::from("link.txt"), NodeKind::Symlink, 0);
+
+    tree.propagate_sizes();
+
+    // Only the real file's size should propagate
+    assert_eq!(tree.node(dir).size, 1000);
+    assert_eq!(tree.node(root).size, 1000);
+}
