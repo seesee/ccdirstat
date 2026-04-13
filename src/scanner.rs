@@ -11,6 +11,8 @@ pub struct ScanEntry {
     pub is_dir: bool,
     pub is_symlink: bool,
     pub depth: usize,
+    pub modified: Option<u64>,  // seconds since UNIX epoch
+    pub readonly: bool,
 }
 
 #[derive(Debug)]
@@ -92,12 +94,22 @@ fn scan_directory(
                     entry.metadata().map(|m| m.len()).unwrap_or(0)
                 };
 
+                let (modified, readonly) = entry.metadata().map(|m| {
+                    let mtime = m.modified().ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs());
+                    let ro = m.permissions().readonly();
+                    (mtime, ro)
+                }).unwrap_or((None, false));
+
                 let scan_entry = ScanEntry {
                     path,
                     size,
                     is_dir,
                     is_symlink,
                     depth: entry.depth(),
+                    modified,
+                    readonly,
                 };
 
                 if tx.send(ScanMessage::Entry(scan_entry)).is_err() {

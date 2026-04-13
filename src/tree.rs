@@ -23,6 +23,8 @@ pub struct Node {
     pub children: Vec<usize>,
     pub parent: Option<usize>,
     pub scan_state: ScanState,
+    pub modified: Option<u64>,  // seconds since UNIX epoch
+    pub readonly: bool,
 }
 
 pub struct FileTree {
@@ -40,6 +42,8 @@ impl FileTree {
             children: Vec::new(),
             parent: None,
             scan_state: ScanState::Pending,
+            modified: None,
+            readonly: false,
         };
         FileTree {
             nodes: vec![root],
@@ -78,6 +82,8 @@ impl FileTree {
             } else {
                 ScanState::Complete
             },
+            modified: None,
+            readonly: false,
         };
         self.nodes.push(node);
         self.nodes[parent].children.push(index);

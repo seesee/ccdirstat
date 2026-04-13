@@ -1,4 +1,5 @@
 pub mod command;
+pub mod detail_pane;
 pub mod dialog;
 pub mod status_bar;
 pub mod tree_panel;
@@ -10,32 +11,55 @@ use ratatui::prelude::*;
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
+    let mut constraints = vec![
+        Constraint::Length(1), // breadcrumbs
+        Constraint::Min(3),   // treemap
+    ];
+    if app.show_detail_pane {
+        constraints.push(Constraint::Length(3)); // detail pane (border + 2 rows)
+    }
+    constraints.push(Constraint::Length(1)); // status bar
+    constraints.push(Constraint::Length(1)); // nav hints
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // breadcrumbs
-            Constraint::Min(3),   // treemap
-            Constraint::Length(1), // status bar
-            Constraint::Length(1), // nav hints
-        ])
+        .constraints(constraints)
         .split(area);
 
-    draw_breadcrumbs(frame, app, chunks[0]);
+    let breadcrumb_area = chunks[0];
+    let treemap_area = chunks[1];
+    let mut next = 2;
+
+    let detail_area = if app.show_detail_pane {
+        let a = chunks[next];
+        next += 1;
+        Some(a)
+    } else {
+        None
+    };
+    let status_area = chunks[next];
+    let hints_area = chunks[next + 1];
+
+    draw_breadcrumbs(frame, app, breadcrumb_area);
 
     if app.show_tree_panel {
         let main_chunks = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
-            .split(chunks[1]);
+            .split(treemap_area);
 
         tree_panel::TreePanelWidget::new(app).render(main_chunks[0], frame.buffer_mut());
         treemap::TreemapWidget::new(app).render(main_chunks[1], frame.buffer_mut());
     } else {
-        treemap::TreemapWidget::new(app).render(chunks[1], frame.buffer_mut());
+        treemap::TreemapWidget::new(app).render(treemap_area, frame.buffer_mut());
     }
 
-    status_bar::StatusBarWidget::new(app).render(chunks[2], frame.buffer_mut());
-    draw_nav_hints(frame, app, chunks[3]);
+    if let Some(detail_area) = detail_area {
+        detail_pane::DetailPaneWidget::new(app).render(detail_area, frame.buffer_mut());
+    }
+
+    status_bar::StatusBarWidget::new(app).render(status_area, frame.buffer_mut());
+    draw_nav_hints(frame, app, hints_area);
 
     match &app.mode {
         AppMode::Command(text) => draw_command_bar(frame, ":", text, area),
@@ -125,6 +149,7 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
     hints.push(("d", "delete"));
     hints.push(("m", "move"));
     hints.push(("Space", "mark"));
+    hints.push(("i", "details"));
     hints.push(("Tab", "tree"));
     hints.push(("?", "help"));
     hints.push(("q", "quit"));

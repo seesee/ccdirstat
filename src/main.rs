@@ -61,7 +61,9 @@ fn run_loop(
 
         terminal.draw(|frame| {
             let area = frame.area();
-            let treemap_height = (area.height.saturating_sub(3)) as f64 * 2.0; // subtract breadcrumb + status + hints
+            // Subtract: breadcrumb(1) + status(1) + hints(1) + detail pane(3 if shown)
+            let chrome_rows = 3 + if app.show_detail_pane { 3 } else { 0 };
+            let treemap_height = (area.height.saturating_sub(chrome_rows)) as f64 * 2.0;
             let treemap_width = if app.show_tree_panel {
                 (area.width as f64 * 0.7).floor()
             } else {
@@ -158,7 +160,10 @@ fn handle_normal_action(app: &mut App, action: Action) {
         Action::OpenCommand => app.mode = AppMode::Command(String::new()),
         Action::OpenSearch => app.mode = AppMode::Search(String::new()),
         Action::ShowHelp => app.mode = AppMode::Help,
-        Action::ShowDetail => app.mode = AppMode::Detail,
+        Action::ShowDetail => {
+            app.show_detail_pane = !app.show_detail_pane;
+            app.force_layout_update();
+        }
         Action::BreadcrumbJump(n) => app.zoom_to_breadcrumb(n),
         _ => {}
     }

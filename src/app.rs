@@ -29,6 +29,7 @@ pub struct App {
     pub mode: AppMode,
     pub should_quit: bool,
     pub show_tree_panel: bool,
+    pub show_detail_pane: bool,
     pub marked: Vec<usize>,
     pub selected: Option<usize>,
     pub zoom_root: usize,
@@ -67,6 +68,7 @@ impl App {
             mode: AppMode::Normal,
             should_quit: false,
             show_tree_panel: false,
+            show_detail_pane: true,
             marked: Vec::new(),
             selected: None,
             zoom_root: 0,
@@ -95,7 +97,10 @@ impl App {
             match self.scan_rx.try_recv() {
                 Ok(ScanMessage::Entry(entry)) => {
                     let node_idx = self.ensure_node_for_path(&entry.path, entry.is_dir, entry.is_symlink, entry.size);
-                    let _ = node_idx;
+                    // Store metadata on the node
+                    let node = self.tree.node_mut(node_idx);
+                    node.modified = entry.modified;
+                    node.readonly = entry.readonly;
                     count += 1;
                 }
                 Ok(ScanMessage::Error(_)) => {
