@@ -8,13 +8,13 @@ use ratatui::prelude::*;
 use std::io::stdout;
 use std::path::PathBuf;
 use std::time::Duration;
-use tuidiskstat::app::{App, AppMode, ConfirmAction};
-use tuidiskstat::input::{key_to_action, Action};
-use tuidiskstat::operations;
-use tuidiskstat::platform;
+use ccdirstat::app::{App, AppMode, ConfirmAction};
+use ccdirstat::input::{key_to_action, Action};
+use ccdirstat::operations;
+use ccdirstat::platform;
 
 #[derive(Parser)]
-#[command(name = "tuidiskstat", about = "TUI disk usage analyzer with treemap visualization")]
+#[command(name = "ccdirstat", about = "TUI disk usage analyzer with treemap visualization")]
 struct Cli {
     #[arg(default_value = ".")]
     path: PathBuf,
@@ -71,7 +71,7 @@ fn run_loop(
             };
 
             app.update_layout(treemap_width, treemap_height);
-            tuidiskstat::ui::draw(frame, app);
+            ccdirstat::ui::draw(frame, app);
         })?;
 
         if event::poll(Duration::from_millis(50))? {
@@ -116,7 +116,7 @@ fn handle_action(app: &mut App, action: Action) {
 }
 
 fn handle_normal_action(app: &mut App, action: Action) {
-    use tuidiskstat::app::ActivePane;
+    use ccdirstat::app::ActivePane;
 
     match action {
         Action::Quit => app.should_quit = true,
@@ -171,7 +171,7 @@ fn handle_normal_action(app: &mut App, action: Action) {
         Action::Open => {
             if let Some(idx) = app.active_selected_node() {
                 let node = app.tree.node(idx);
-                if node.kind == tuidiskstat::tree::NodeKind::Directory {
+                if node.kind == ccdirstat::tree::NodeKind::Directory {
                     // When in tree panel, zoom into the selected directory
                     app.selected = Some(idx);
                     app.zoom_in();

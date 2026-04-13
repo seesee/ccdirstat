@@ -1,4 +1,4 @@
-use tuidiskstat::tree::{FileTree, NodeKind, ScanState};
+use ccdirstat::tree::{FileTree, NodeKind, ScanState};
 use std::ffi::OsString;
 use std::path::PathBuf;
 

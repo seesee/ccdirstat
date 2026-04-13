@@ -1,5 +1,5 @@
 use std::path::Path;
-use tuidiskstat::platform::{should_skip, should_exclude_from_size};
+use ccdirstat::platform::{should_skip, should_exclude_from_size};
 
 #[test]
 fn test_skip_proc() {
@@ -29,7 +29,7 @@ fn test_dont_exclude_normal_files() {
 
 #[test]
 fn test_glob_exclude_patterns() {
-    use tuidiskstat::platform::matches_exclude_pattern;
+    use ccdirstat::platform::matches_exclude_pattern;
 
     assert!(matches_exclude_pattern(
         Path::new("/home/user/node_modules"),

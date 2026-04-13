@@ -1,5 +1,5 @@
 [package]
-name = "tuidiskstat"
+name = "ccdirstat"
 version = "0.1.0"
 edition = "2021"
 description = "A TUI disk usage analyzer with treemap visualization"

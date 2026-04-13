@@ -1,4 +1,4 @@
-use tuidiskstat::treemap::{squarify, LayoutRect};
+use ccdirstat::treemap::{squarify, LayoutRect};
 
 #[test]
 fn test_single_item() {

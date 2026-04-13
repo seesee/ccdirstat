@@ -155,6 +155,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ccdirstat"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "clap",
+ "crossbeam-channel",
+ "crossterm",
+ "directories",
+ "glob",
+ "jwalk",
+ "ratatui",
+ "tempfile",
+ "trash",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1290,22 +1306,6 @@ dependencies = [
  "scopeguard",
  "urlencoding",
  "windows",
-]
-
-[[package]]
-name = "tuidiskstat"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "clap",
- "crossbeam-channel",
- "crossterm",
- "directories",
- "glob",
- "jwalk",
- "ratatui",
- "tempfile",
- "trash",
 ]
 
 [[package]]

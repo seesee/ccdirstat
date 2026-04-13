@@ -2,7 +2,7 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs as unix_fs;
 use tempfile::TempDir;
-use tuidiskstat::scanner::{spawn_scanner, ScanMessage};
+use ccdirstat::scanner::{spawn_scanner, ScanMessage};
 
 #[test]
 fn test_scanner_finds_files() {

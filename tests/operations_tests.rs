@@ -1,6 +1,6 @@
 use std::fs;
 use tempfile::TempDir;
-use tuidiskstat::operations::{move_items, permanent_delete};
+use ccdirstat::operations::{move_items, permanent_delete};
 
 #[test]
 fn test_permanent_delete_file() {
@@ -71,6 +71,6 @@ fn test_trash_items() {
     fs::write(&file_path, "trash this").unwrap();
 
     assert!(file_path.exists());
-    tuidiskstat::operations::trash_items(&[file_path.clone()]).unwrap();
+    ccdirstat::operations::trash_items(&[file_path.clone()]).unwrap();
     assert!(!file_path.exists());
 }
