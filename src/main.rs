@@ -116,15 +116,39 @@ fn handle_action(app: &mut App, action: Action) {
 }
 
 fn handle_normal_action(app: &mut App, action: Action) {
+    use tuidiskstat::app::ActivePane;
+
     match action {
         Action::Quit => app.should_quit = true,
-        Action::MoveUp => app.move_selection(0, -1),
-        Action::MoveDown => app.move_selection(0, 1),
-        Action::MoveLeft => app.move_selection(-1, 0),
-        Action::MoveRight => app.move_selection(1, 0),
+        Action::MoveUp => match app.active_pane {
+            ActivePane::Treemap => app.move_selection(0, -1),
+            ActivePane::TreePanel => app.move_tree_cursor(-1),
+        },
+        Action::MoveDown => match app.active_pane {
+            ActivePane::Treemap => app.move_selection(0, 1),
+            ActivePane::TreePanel => app.move_tree_cursor(1),
+        },
+        Action::MoveLeft => match app.active_pane {
+            ActivePane::Treemap => app.move_selection(-1, 0),
+            ActivePane::TreePanel => app.move_tree_cursor(-1),
+        },
+        Action::MoveRight => match app.active_pane {
+            ActivePane::Treemap => app.move_selection(1, 0),
+            ActivePane::TreePanel => app.move_tree_cursor(1),
+        },
         Action::ZoomIn => app.zoom_in(),
         Action::ZoomOut => app.zoom_out(),
-        Action::ToggleTreePanel => app.show_tree_panel = !app.show_tree_panel,
+        Action::ToggleTreePanel => {
+            if !app.show_tree_panel {
+                app.show_tree_panel = true;
+                app.active_pane = ActivePane::TreePanel;
+            } else if app.active_pane == ActivePane::TreePanel {
+                app.active_pane = ActivePane::Treemap;
+            } else {
+                app.active_pane = ActivePane::TreePanel;
+            }
+            app.force_layout_update();
+        }
         Action::ToggleMark => app.toggle_mark(),
         Action::Delete => {
             let targets = app.action_targets();
@@ -145,9 +169,11 @@ fn handle_normal_action(app: &mut App, action: Action) {
             }
         }
         Action::Open => {
-            if let Some(idx) = app.selected_node() {
+            if let Some(idx) = app.active_selected_node() {
                 let node = app.tree.node(idx);
                 if node.kind == tuidiskstat::tree::NodeKind::Directory {
+                    // When in tree panel, zoom into the selected directory
+                    app.selected = Some(idx);
                     app.zoom_in();
                 } else {
                     let path = app.tree.full_path(idx);
@@ -159,7 +185,7 @@ fn handle_normal_action(app: &mut App, action: Action) {
             }
         }
         Action::YankPath => {
-            if let Some(idx) = app.selected_node() {
+            if let Some(idx) = app.active_selected_node() {
                 let path = app.tree.full_path(idx);
                 operations::copy_path_to_clipboard(&path);
                 app.status_message = Some("Path copied to clipboard".to_string());

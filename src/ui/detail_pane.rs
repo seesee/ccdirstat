@@ -38,7 +38,7 @@ impl<'a> Widget for DetailPaneWidget<'a> {
             }
         }
 
-        let Some(node_idx) = self.app.selected_node() else {
+        let Some(node_idx) = self.app.active_selected_node() else {
             let msg = "No selection";
             let x = area.x + 2;
             let y = area.y + 1;

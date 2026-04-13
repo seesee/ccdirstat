@@ -24,18 +24,29 @@ pub enum AppMode {
     Detail,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivePane {
+    Treemap,
+    TreePanel,
+}
+
 pub struct App {
     pub tree: FileTree,
     pub mode: AppMode,
     pub should_quit: bool,
     pub show_tree_panel: bool,
     pub show_detail_pane: bool,
+    pub active_pane: ActivePane,
     pub marked: Vec<usize>,
     pub selected: Option<usize>,
     pub zoom_root: usize,
     pub layout: Vec<LayoutRect>,
     /// Indices into `layout` for direct children of zoom_root (navigable blocks).
     pub top_level_indices: Vec<usize>,
+    /// Flattened tree entries for tree panel: (node_index, depth).
+    pub tree_entries: Vec<(usize, usize)>,
+    /// Currently highlighted index in tree_entries.
+    pub tree_cursor: usize,
     pub status_message: Option<String>,
     pub exclude_patterns: Vec<String>,
     pub no_trash: bool,
@@ -69,11 +80,14 @@ impl App {
             should_quit: false,
             show_tree_panel: false,
             show_detail_pane: true,
+            active_pane: ActivePane::Treemap,
             marked: Vec::new(),
             selected: None,
             zoom_root: 0,
             layout: Vec::new(),
             top_level_indices: Vec::new(),
+            tree_entries: Vec::new(),
+            tree_cursor: 0,
             status_message: None,
             exclude_patterns,
             no_trash,
@@ -245,6 +259,9 @@ impl App {
         if !sel_is_top && !self.top_level_indices.is_empty() {
             self.selected = Some(self.layout[self.top_level_indices[0]].node_index);
         }
+
+        // Rebuild tree entries to match
+        self.rebuild_tree_entries();
     }
 
     /// Recursively squarify children into nested rects (depth > 0 only).
@@ -292,7 +309,7 @@ impl App {
     }
 
     pub fn zoom_in(&mut self) {
-        if let Some(sel) = self.selected {
+        if let Some(sel) = self.active_selected_node() {
             let node = self.tree.node(sel);
             if node.kind == NodeKind::Directory {
                 self.zoom_root = sel;
@@ -341,7 +358,7 @@ impl App {
     }
 
     pub fn toggle_mark(&mut self) {
-        if let Some(sel) = self.selected {
+        if let Some(sel) = self.active_selected_node() {
             if let Some(pos) = self.marked.iter().position(|&x| x == sel) {
                 self.marked.remove(pos);
             } else {
@@ -353,7 +370,7 @@ impl App {
     pub fn action_targets(&self) -> Vec<usize> {
         if !self.marked.is_empty() {
             self.marked.clone()
-        } else if let Some(sel) = self.selected {
+        } else if let Some(sel) = self.active_selected_node() {
             vec![sel]
         } else {
             Vec::new()
@@ -421,6 +438,68 @@ impl App {
 
         if let Some((_, idx)) = best {
             self.selected = Some(idx);
+            self.sync_tree_cursor_to_selected();
+        }
+    }
+
+    /// Rebuild the flattened tree entry list for the tree panel.
+    pub fn rebuild_tree_entries(&mut self) {
+        self.tree_entries.clear();
+        Self::collect_tree_entries_static(&self.tree, self.zoom_root, 0, &mut self.tree_entries, 500);
+        // Sync cursor
+        self.sync_tree_cursor_to_selected();
+    }
+
+    fn collect_tree_entries_static(
+        tree: &FileTree,
+        node: usize,
+        depth: usize,
+        entries: &mut Vec<(usize, usize)>,
+        max: usize,
+    ) {
+        if entries.len() >= max {
+            return;
+        }
+        let children = tree.children_sorted_by_size(node);
+        for &child in &children {
+            if entries.len() >= max {
+                break;
+            }
+            entries.push((child, depth));
+            if tree.node(child).kind == NodeKind::Directory && depth < 6 {
+                Self::collect_tree_entries_static(tree, child, depth + 1, entries, max);
+            }
+        }
+    }
+
+    /// Sync tree_cursor to point at the currently selected node.
+    fn sync_tree_cursor_to_selected(&mut self) {
+        if let Some(sel) = self.selected {
+            if let Some(pos) = self.tree_entries.iter().position(|&(n, _)| n == sel) {
+                self.tree_cursor = pos;
+            }
+        }
+    }
+
+    /// Move the tree panel cursor up/down.
+    pub fn move_tree_cursor(&mut self, delta: i32) {
+        if self.tree_entries.is_empty() {
+            return;
+        }
+        let new_pos = (self.tree_cursor as i32 + delta)
+            .max(0)
+            .min(self.tree_entries.len() as i32 - 1) as usize;
+        self.tree_cursor = new_pos;
+        self.selected = Some(self.tree_entries[new_pos].0);
+    }
+
+    /// Get the currently selected node, considering active pane.
+    pub fn active_selected_node(&self) -> Option<usize> {
+        match self.active_pane {
+            ActivePane::Treemap => self.selected,
+            ActivePane::TreePanel => {
+                self.tree_entries.get(self.tree_cursor).map(|&(n, _)| n)
+            }
         }
     }
 }

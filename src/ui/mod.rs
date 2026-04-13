@@ -66,7 +66,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         AppMode::Search(text) => draw_command_bar(frame, "/", text, area),
         AppMode::Help => dialog::draw_help_overlay(frame, area),
         AppMode::Detail => {
-            if let Some(idx) = app.selected_node() {
+            if let Some(idx) = app.active_selected_node() {
                 dialog::draw_detail_overlay(frame, app, idx, area);
             }
         }
@@ -133,12 +133,19 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let can_go_back = app.zoom_root != app.tree.root();
-    let sel_is_dir = app.selected_node()
+    let sel_is_dir = app.active_selected_node()
         .map(|n| app.tree.node(n).kind == crate::tree::NodeKind::Directory)
         .unwrap_or(false);
 
     let mut hints: Vec<(&str, &str)> = Vec::new();
-    hints.push(("←↑↓→", "navigate"));
+
+    let pane_label = match app.active_pane {
+        crate::app::ActivePane::Treemap => "Map",
+        crate::app::ActivePane::TreePanel => "Tree",
+    };
+    hints.push((pane_label, ""));
+
+    hints.push(("↑↓", "navigate"));
     if sel_is_dir {
         hints.push(("Enter", "open"));
     }
@@ -146,12 +153,10 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
         hints.push(("Bksp", "back"));
     }
     hints.push(("Space", "open"));
-    hints.push(("y", "copy path"));
-    hints.push(("d", "delete"));
-    hints.push(("m", "move"));
+    hints.push(("y", "yank"));
+    hints.push(("d", "del"));
     hints.push(("x", "mark"));
-    hints.push(("i", "details"));
-    hints.push(("Tab", "tree"));
+    hints.push(("Tab", "switch"));
     hints.push(("?", "help"));
     hints.push(("q", "quit"));
 
