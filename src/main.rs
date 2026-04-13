@@ -146,8 +146,16 @@ fn handle_normal_action(app: &mut App, action: Action) {
         }
         Action::Open => {
             if let Some(idx) = app.selected_node() {
-                let path = app.tree.full_path(idx);
-                let _ = platform::open_in_default(&path);
+                let node = app.tree.node(idx);
+                if node.kind == tuidiskstat::tree::NodeKind::Directory {
+                    app.zoom_in();
+                } else {
+                    let path = app.tree.full_path(idx);
+                    match platform::open_in_default(&path) {
+                        Ok(_) => app.status_message = Some(format!("Opened {}", node.name.to_string_lossy())),
+                        Err(e) => app.status_message = Some(format!("Cannot open: {}", e)),
+                    }
+                }
             }
         }
         Action::YankPath => {

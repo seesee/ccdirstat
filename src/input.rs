@@ -49,7 +49,8 @@ pub fn key_to_action(key: KeyEvent, in_command_mode: bool) -> Action {
         KeyCode::Enter => Action::ZoomIn,
         KeyCode::Backspace | KeyCode::Char('u') => Action::ZoomOut,
         KeyCode::Tab => Action::ToggleTreePanel,
-        KeyCode::Char(' ') => Action::ToggleMark,
+        KeyCode::Char(' ') => Action::Open,
+        KeyCode::Char('x') => Action::ToggleMark,
         KeyCode::Char('d') => {
             if key.modifiers.contains(KeyModifiers::SHIFT) {
                 Action::PermanentDelete
