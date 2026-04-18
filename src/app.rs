@@ -52,6 +52,12 @@ pub struct App {
     pub no_trash: bool,
     pub scanning: bool,
 
+    /// Screen regions for mouse hit-testing (set during render).
+    pub treemap_area: Option<(u16, u16, u16, u16)>,  // x, y, w, h
+    pub tree_panel_area: Option<(u16, u16, u16, u16)>,
+    /// Scroll offset used by the tree panel (for mouse row mapping).
+    pub tree_scroll_offset: usize,
+
     scan_rx: Receiver<ScanMessage>,
     path_to_node: HashMap<PathBuf, usize>,
     root_path: PathBuf,
@@ -92,6 +98,9 @@ impl App {
             exclude_patterns,
             no_trash,
             scanning: true,
+            treemap_area: None,
+            tree_panel_area: None,
+            tree_scroll_offset: 0,
             scan_rx: rx,
             path_to_node,
             root_path,
@@ -501,5 +510,67 @@ impl App {
                 self.tree_entries.get(self.tree_cursor).map(|&(n, _)| n)
             }
         }
+    }
+
+    /// Handle a mouse click at terminal coordinates (col, row).
+    /// Returns true if the click was handled.
+    pub fn handle_mouse_click(&mut self, col: u16, row: u16) -> bool {
+        // Check tree panel first (if visible)
+        if let Some((px, py, pw, ph)) = self.tree_panel_area {
+            if col >= px && col < px + pw && row >= py && row < py + ph {
+                self.active_pane = ActivePane::TreePanel;
+                // Row 0 is the title, entries start at row 1
+                let entry_row = (row - py).saturating_sub(1) as usize;
+                let index = self.tree_scroll_offset + entry_row;
+                if index < self.tree_entries.len() {
+                    self.tree_cursor = index;
+                    self.selected = Some(self.tree_entries[index].0);
+                }
+                return true;
+            }
+        }
+
+        // Check treemap
+        if let Some((tx, ty, tw, th)) = self.treemap_area {
+            if col >= tx && col < tx + tw && row >= ty && row < ty + th {
+                self.active_pane = ActivePane::Treemap;
+                // Convert terminal coords to half-block pixel coords
+                let pixel_x = (col - tx) as f64;
+                let pixel_y = ((row - ty) as f64) * 2.0;
+
+                // Find which top-level rect contains this point
+                for &idx in &self.top_level_indices {
+                    let rect = &self.layout[idx];
+                    if pixel_x >= rect.x && pixel_x < rect.x + rect.w
+                        && pixel_y >= rect.y && pixel_y < rect.y + rect.h
+                    {
+                        self.selected = Some(rect.node_index);
+                        self.sync_tree_cursor_to_selected();
+                        return true;
+                    }
+                }
+                return true;
+            }
+        }
+
+        false
+    }
+
+    /// Handle a mouse double-click — open/zoom the clicked item.
+    pub fn handle_mouse_double_click(&mut self, col: u16, row: u16) -> bool {
+        // First do a single-click select
+        if !self.handle_mouse_click(col, row) {
+            return false;
+        }
+        // Then zoom in if directory, or signal open if file
+        if let Some(sel) = self.active_selected_node() {
+            if self.tree.node(sel).kind == NodeKind::Directory {
+                self.selected = Some(sel);
+                self.zoom_in();
+                return true;
+            }
+        }
+        // Return true to signal "open file" to the caller
+        true
     }
 }

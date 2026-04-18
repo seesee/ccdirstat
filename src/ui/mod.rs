@@ -8,7 +8,7 @@ pub mod treemap;
 use crate::app::{App, AppMode};
 use ratatui::prelude::*;
 
-pub fn draw(frame: &mut Frame, app: &App) {
+pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
 
     let mut constraints = vec![
@@ -48,9 +48,24 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
             .split(treemap_area);
 
+        let tp = main_chunks[0];
+        let tm = main_chunks[1];
+        app.tree_panel_area = Some((tp.x, tp.y, tp.width, tp.height));
+        app.treemap_area = Some((tm.x, tm.y, tm.width, tm.height));
+
+        // Compute tree scroll offset for mouse hit-testing
+        let visible_rows = (tp.height as usize).saturating_sub(1);
+        app.tree_scroll_offset = if app.tree_cursor >= visible_rows {
+            app.tree_cursor - visible_rows + 1
+        } else {
+            0
+        };
+
         tree_panel::TreePanelWidget::new(app).render(main_chunks[0], frame.buffer_mut());
         treemap::TreemapWidget::new(app).render(main_chunks[1], frame.buffer_mut());
     } else {
+        app.tree_panel_area = None;
+        app.treemap_area = Some((treemap_area.x, treemap_area.y, treemap_area.width, treemap_area.height));
         treemap::TreemapWidget::new(app).render(treemap_area, frame.buffer_mut());
     }
 

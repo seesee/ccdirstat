@@ -1,6 +1,6 @@
 use clap::Parser;
 use crossterm::{
-    event::{self, Event, KeyEventKind},
+    event::{self, Event, KeyEventKind, MouseButton, MouseEventKind, EnableMouseCapture, DisableMouseCapture},
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
     ExecutableCommand,
 };
@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     enable_raw_mode()?;
     stdout().execute(EnterAlternateScreen)?;
+    stdout().execute(EnableMouseCapture)?;
 
     let backend = CrosstermBackend::new(stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -42,6 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let result = run_loop(&mut terminal, &mut app);
 
+    stdout().execute(DisableMouseCapture)?;
     disable_raw_mode()?;
     stdout().execute(LeaveAlternateScreen)?;
 
@@ -75,17 +77,47 @@ fn run_loop(
         })?;
 
         if event::poll(Duration::from_millis(50))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind != KeyEventKind::Press {
-                    continue;
-                }
+            match event::read()? {
+                Event::Key(key) => {
+                    if key.kind != KeyEventKind::Press {
+                        continue;
+                    }
 
-                let in_command = matches!(
-                    app.mode,
-                    AppMode::Command(_) | AppMode::Search(_) | AppMode::Confirm(_)
-                );
-                let action = key_to_action(key, in_command);
-                handle_action(app, action);
+                    let in_command = matches!(
+                        app.mode,
+                        AppMode::Command(_) | AppMode::Search(_) | AppMode::Confirm(_)
+                    );
+                    let action = key_to_action(key, in_command);
+                    handle_action(app, action);
+                }
+                Event::Mouse(mouse) => {
+                    if !matches!(app.mode, AppMode::Normal) {
+                        continue;
+                    }
+                    match mouse.kind {
+                        MouseEventKind::Down(MouseButton::Left) => {
+                            app.handle_mouse_click(mouse.column, mouse.row);
+                        }
+                        MouseEventKind::Up(MouseButton::Left) => {
+                            // Double-click detection isn't natively supported,
+                            // but single click selection is the primary UX.
+                        }
+                        MouseEventKind::ScrollUp => {
+                            match app.active_pane {
+                                ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(-3),
+                                ccdirstat::app::ActivePane::Treemap => app.move_selection(0, -1),
+                            }
+                        }
+                        MouseEventKind::ScrollDown => {
+                            match app.active_pane {
+                                ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(3),
+                                ccdirstat::app::ActivePane::Treemap => app.move_selection(0, 1),
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
             }
         }
     }
