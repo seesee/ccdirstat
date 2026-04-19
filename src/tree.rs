@@ -90,6 +90,16 @@ impl FileTree {
         index
     }
 
+    /// Incrementally add size to all ancestors of a node.
+    /// Used during scanning to avoid full tree walks.
+    pub fn add_size_to_ancestors(&mut self, index: usize, size: u64) {
+        let mut current = self.nodes[index].parent;
+        while let Some(p) = current {
+            self.nodes[p].size += size;
+            current = self.nodes[p].parent;
+        }
+    }
+
     pub fn propagate_sizes(&mut self) {
         for i in 0..self.nodes.len() {
             if self.nodes[i].kind == NodeKind::Directory {

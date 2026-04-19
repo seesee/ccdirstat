@@ -19,7 +19,7 @@ fn test_scanner_finds_files() {
     let mut entries = Vec::new();
     for msg in rx {
         match msg {
-            ScanMessage::Entry(e) => entries.push(e),
+            ScanMessage::Batch(batch) => entries.extend(batch),
             ScanMessage::Done => break,
             ScanMessage::Error(_) => {}
         }
@@ -53,7 +53,7 @@ fn test_scanner_respects_exclude() {
     let mut entries = Vec::new();
     for msg in rx {
         match msg {
-            ScanMessage::Entry(e) => entries.push(e),
+            ScanMessage::Batch(batch) => entries.extend(batch),
             ScanMessage::Done => break,
             ScanMessage::Error(_) => {}
         }
@@ -101,7 +101,7 @@ fn test_scanner_max_depth() {
     let mut entries = Vec::new();
     for msg in rx {
         match msg {
-            ScanMessage::Entry(e) => entries.push(e),
+            ScanMessage::Batch(batch) => entries.extend(batch),
             ScanMessage::Done => break,
             ScanMessage::Error(_) => {}
         }
@@ -136,7 +136,7 @@ fn test_symlinks_have_zero_size() {
     let mut entries = Vec::new();
     for msg in rx {
         match msg {
-            ScanMessage::Entry(e) => entries.push(e),
+            ScanMessage::Batch(batch) => entries.extend(batch),
             ScanMessage::Done => break,
             ScanMessage::Error(_) => {}
         }

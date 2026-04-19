@@ -112,25 +112,36 @@ impl App {
     }
 
     pub fn process_scan_messages(&mut self) {
-        let mut count = 0;
+        let mut total_processed = 0;
+        let max_per_tick = 10; // max batches per tick (each batch ~512 entries)
+
         loop {
-            if count >= 1000 {
+            if total_processed >= max_per_tick {
                 break;
             }
             match self.scan_rx.try_recv() {
-                Ok(ScanMessage::Entry(entry)) => {
-                    let node_idx = self.ensure_node_for_path(&entry.path, entry.is_dir, entry.is_symlink, entry.size);
-                    // Store metadata on the node
-                    let node = self.tree.node_mut(node_idx);
-                    node.modified = entry.modified;
-                    node.readonly = entry.readonly;
-                    count += 1;
+                Ok(ScanMessage::Batch(entries)) => {
+                    for entry in entries {
+                        let node_idx = self.ensure_node_for_path(
+                            &entry.path, entry.is_dir, entry.is_symlink, entry.size,
+                        );
+                        let node = self.tree.node_mut(node_idx);
+                        node.modified = entry.modified;
+                        node.readonly = entry.readonly;
+
+                        // Incremental size propagation: bubble size up to ancestors
+                        if entry.size > 0 {
+                            self.tree.add_size_to_ancestors(node_idx, entry.size);
+                        }
+                    }
+                    total_processed += 1;
                 }
                 Ok(ScanMessage::Error(_)) => {
-                    count += 1;
+                    total_processed += 1;
                 }
                 Ok(ScanMessage::Done) => {
                     self.scanning = false;
+                    // Final propagation to ensure consistency
                     self.tree.propagate_sizes();
                     self.force_layout_update();
                     break;
@@ -139,14 +150,12 @@ impl App {
             }
         }
 
-        if count > 0 && self.scanning {
-            // Throttle layout updates during scanning to 200ms
+        if total_processed > 0 && self.scanning {
             let should_update = match self.last_layout_update {
                 None => true,
                 Some(t) => t.elapsed() >= Duration::from_millis(200),
             };
             if should_update {
-                self.tree.propagate_sizes();
                 self.layout_dirty = true;
                 self.last_layout_update = Some(Instant::now());
             }
