@@ -122,6 +122,7 @@ impl App {
             match self.scan_rx.try_recv() {
                 Ok(ScanMessage::Batch(entries)) => {
                     for entry in entries {
+                        let is_new = !self.path_to_node.contains_key(&entry.path);
                         let node_idx = self.ensure_node_for_path(
                             &entry.path, entry.is_dir, entry.is_symlink, entry.size,
                         );
@@ -129,8 +130,9 @@ impl App {
                         node.modified = entry.modified;
                         node.readonly = entry.readonly;
 
-                        // Incremental size propagation: bubble size up to ancestors
-                        if entry.size > 0 {
+                        // Only propagate size for newly created nodes to avoid
+                        // double-counting if the same path arrives again.
+                        if is_new && entry.size > 0 {
                             self.tree.add_size_to_ancestors(node_idx, entry.size);
                         }
                     }

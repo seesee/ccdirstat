@@ -1,6 +1,7 @@
 use crate::platform;
 use crossbeam_channel::{Receiver, Sender};
 use jwalk::WalkDir;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::thread;
 
@@ -24,9 +25,6 @@ pub enum ScanMessage {
 }
 
 /// Spawn a parallel scanner. Returns a receiver for scan messages.
-///
-/// jwalk parallelises directory reads across a thread pool internally.
-/// We batch entries before sending to reduce channel contention.
 pub fn spawn_scanner(
     root: PathBuf,
     exclude_patterns: Vec<String>,
@@ -40,6 +38,33 @@ pub fn spawn_scanner(
     });
 
     rx
+}
+
+/// Get the actual disk usage for a file.
+/// On Unix, uses blocks * 512 to get real disk usage (handles sparse files,
+/// APFS clones, compression). Falls back to logical size on other platforms.
+#[cfg(unix)]
+fn disk_usage(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    // blocks is in 512-byte units on all Unix platforms
+    meta.blocks() * 512
+}
+
+#[cfg(not(unix))]
+fn disk_usage(meta: &std::fs::Metadata) -> u64 {
+    meta.len()
+}
+
+/// Get the inode number for deduplicating hard links.
+#[cfg(unix)]
+fn inode(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn inode(_meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    None
 }
 
 fn scan_directory(
@@ -62,6 +87,8 @@ fn scan_directory(
         walker = walker.max_depth(depth);
     }
 
+    // Track seen inodes to avoid double-counting hard links
+    let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
     let mut batch = Vec::with_capacity(512);
 
     for entry in walker {
@@ -73,16 +100,10 @@ fn scan_directory(
                     continue;
                 }
 
-                // Platform skip (e.g. /proc, /sys)
                 if platform::should_skip(&path) {
                     continue;
                 }
 
-                // User exclude patterns — check just filename for speed.
-                // Excluded directories won't have their children walked since
-                // jwalk yields dirs before descending, and we skip the dir entry,
-                // but jwalk may still descend. For full suppression, we also
-                // check if any ancestor component matches.
                 if !exclude_patterns.is_empty()
                     && is_excluded_fast(&path, &root, exclude_patterns)
                 {
@@ -93,15 +114,27 @@ fn scan_directory(
                 let is_dir = file_type.is_dir();
                 let is_symlink = file_type.is_symlink();
 
-                // Get metadata once — jwalk caches it from the readdir call
                 let meta = entry.metadata().ok();
 
-                let size = if is_dir || is_symlink {
+                // Deduplicate hard links: if we've seen this inode before,
+                // report size as 0 to avoid double-counting.
+                let mut is_hardlink_dup = false;
+                if let Some(ref m) = meta {
+                    if !is_dir && !is_symlink {
+                        if let Some(id) = inode(m) {
+                            if !seen_inodes.insert(id) {
+                                is_hardlink_dup = true;
+                            }
+                        }
+                    }
+                }
+
+                let size = if is_dir || is_symlink || is_hardlink_dup {
                     0
                 } else if platform::should_exclude_from_size(&path) {
                     0
                 } else {
-                    meta.as_ref().map(|m| m.len()).unwrap_or(0)
+                    meta.as_ref().map(|m| disk_usage(m)).unwrap_or(0)
                 };
 
                 let (modified, readonly) = match meta.as_ref() {
@@ -140,14 +173,12 @@ fn scan_directory(
         }
     }
 
-    // Flush remaining
     if !batch.is_empty() {
         let _ = tx.send(ScanMessage::Batch(batch));
     }
 }
 
 /// Fast exclude check: test each path component against the patterns.
-/// Much faster than the old approach of building full PathBufs per component.
 fn is_excluded_fast(
     path: &std::path::Path,
     root: &std::path::Path,
