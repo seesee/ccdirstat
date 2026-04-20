@@ -64,7 +64,7 @@ pub struct App {
     last_layout_update: Option<Instant>,
     layout_width: f64,
     layout_height: f64,
-    layout_dirty: bool,
+    pub layout_dirty: bool,
 }
 
 impl App {

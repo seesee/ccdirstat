@@ -7,7 +7,7 @@ use crossterm::{
 use ratatui::prelude::*;
 use std::io::stdout;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use ccdirstat::app::{App, AppMode, ConfirmAction};
 use ccdirstat::input::{key_to_action, Action};
 use ccdirstat::operations;
@@ -54,29 +54,56 @@ fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut needs_redraw = true;
+    let mut last_redraw = Instant::now();
+    let scan_redraw_interval = Duration::from_millis(250);
+
     loop {
         if app.should_quit {
             return Ok(());
         }
 
+        let was_scanning = app.scanning;
         app.process_scan_messages();
 
-        terminal.draw(|frame| {
-            let area = frame.area();
-            // Subtract: breadcrumb(1) + status(1) + hints(1) + detail pane(3 if shown)
-            let chrome_rows = 3 + if app.show_detail_pane { 3 } else { 0 };
-            let treemap_height = (area.height.saturating_sub(chrome_rows)) as f64 * 2.0;
-            let treemap_width = if app.show_tree_panel {
-                (area.width as f64 * 0.7).floor()
-            } else {
-                area.width as f64
-            };
+        // Trigger redraw when scan completes
+        if was_scanning && !app.scanning {
+            needs_redraw = true;
+        }
 
-            app.update_layout(treemap_width, treemap_height);
-            ccdirstat::ui::draw(frame, app);
-        })?;
+        // During scanning, redraw at most every 250ms when new data arrives
+        if app.scanning && app.layout_dirty {
+            if last_redraw.elapsed() >= scan_redraw_interval {
+                needs_redraw = true;
+            }
+        }
 
-        if event::poll(Duration::from_millis(50))? {
+        if needs_redraw {
+            terminal.draw(|frame| {
+                let area = frame.area();
+                let chrome_rows = 3 + if app.show_detail_pane { 3 } else { 0 };
+                let treemap_height = (area.height.saturating_sub(chrome_rows)) as f64 * 2.0;
+                let treemap_width = if app.show_tree_panel {
+                    (area.width as f64 * 0.7).floor()
+                } else {
+                    area.width as f64
+                };
+
+                app.update_layout(treemap_width, treemap_height);
+                ccdirstat::ui::draw(frame, app);
+            })?;
+            needs_redraw = false;
+            last_redraw = Instant::now();
+        }
+
+        // Poll with longer timeout when idle (not scanning, nothing pending)
+        let poll_timeout = if app.scanning {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_millis(200)
+        };
+
+        if event::poll(poll_timeout)? {
             match event::read()? {
                 Event::Key(key) => {
                     if key.kind != KeyEventKind::Press {
@@ -89,6 +116,7 @@ fn run_loop(
                     );
                     let action = key_to_action(key, in_command);
                     handle_action(app, action);
+                    needs_redraw = true;
                 }
                 Event::Mouse(mouse) => {
                     if !matches!(app.mode, AppMode::Normal) {
@@ -97,25 +125,28 @@ fn run_loop(
                     match mouse.kind {
                         MouseEventKind::Down(MouseButton::Left) => {
                             app.handle_mouse_click(mouse.column, mouse.row);
-                        }
-                        MouseEventKind::Up(MouseButton::Left) => {
-                            // Double-click detection isn't natively supported,
-                            // but single click selection is the primary UX.
+                            needs_redraw = true;
                         }
                         MouseEventKind::ScrollUp => {
                             match app.active_pane {
                                 ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(-3),
                                 ccdirstat::app::ActivePane::Treemap => app.move_selection(0, -1),
                             }
+                            needs_redraw = true;
                         }
                         MouseEventKind::ScrollDown => {
                             match app.active_pane {
                                 ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(3),
                                 ccdirstat::app::ActivePane::Treemap => app.move_selection(0, 1),
                             }
+                            needs_redraw = true;
                         }
                         _ => {}
                     }
+                }
+                Event::Resize(_, _) => {
+                    needs_redraw = true;
+                    app.force_layout_update();
                 }
                 _ => {}
             }
