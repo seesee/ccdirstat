@@ -22,6 +22,7 @@ pub enum Action {
     ShowDetail,
     BreadcrumbJump(usize),
     ToggleCollapse,
+    ToggleCollapseRecursive,
     Rescan,
     Confirm,
     Cancel,
@@ -62,7 +63,14 @@ pub fn key_to_action(key: KeyEvent, in_command_mode: bool) -> Action {
         KeyCode::Char('D') => Action::PermanentDelete,
         KeyCode::Char('m') => Action::Move,
         KeyCode::Char('o') => Action::Open,
-        KeyCode::Char('c') => Action::ToggleCollapse,
+        KeyCode::Char('c') => {
+            if key.modifiers.contains(KeyModifiers::SHIFT) {
+                Action::ToggleCollapseRecursive
+            } else {
+                Action::ToggleCollapse
+            }
+        }
+        KeyCode::Char('C') => Action::ToggleCollapseRecursive,
         KeyCode::Char('y') => Action::YankPath,
         KeyCode::Char(':') => Action::OpenCommand,
         KeyCode::Char('/') => Action::OpenSearch,

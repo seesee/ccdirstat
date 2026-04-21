@@ -245,6 +245,7 @@ fn handle_normal_action(app: &mut App, action: Action) {
         }
         Action::ToggleMark => app.toggle_mark(),
         Action::ToggleCollapse => app.toggle_collapse(),
+        Action::ToggleCollapseRecursive => app.toggle_collapse_recursive(),
         Action::Delete => {
             let targets = app.action_targets();
             if !targets.is_empty() {

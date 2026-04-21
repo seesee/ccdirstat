@@ -528,6 +528,56 @@ impl App {
         self.rebuild_tree_entries();
     }
 
+    /// Recursively collapse or expand a directory and all its subdirectories.
+    /// If the target is collapsed, expands it and all descendants.
+    /// If expanded, collapses it and all descendants.
+    pub fn toggle_collapse_recursive(&mut self) {
+        let node_idx = match self.tree_entries.get(self.tree_cursor) {
+            Some(&(n, _)) => n,
+            None => return,
+        };
+
+        let target = if self.tree.node(node_idx).kind == NodeKind::Directory {
+            node_idx
+        } else {
+            match self.tree.node(node_idx).parent {
+                Some(p) if p != self.zoom_root => p,
+                _ => return,
+            }
+        };
+
+        if self.collapsed.contains(&target) {
+            // Expand: remove target and all descendant dirs from collapsed
+            self.uncollapse_recursive(target);
+        } else {
+            // Collapse: add target and all descendant dirs to collapsed
+            self.collapse_recursive(target);
+        }
+
+        self.rebuild_tree_entries();
+    }
+
+    fn collapse_recursive(&mut self, node: usize) {
+        if self.tree.node(node).kind != NodeKind::Directory {
+            return;
+        }
+        self.collapsed.insert(node);
+        let children: Vec<usize> = self.tree.node(node).children.clone();
+        for child in children {
+            self.collapse_recursive(child);
+        }
+    }
+
+    fn uncollapse_recursive(&mut self, node: usize) {
+        self.collapsed.remove(&node);
+        let children: Vec<usize> = self.tree.node(node).children.clone();
+        for child in children {
+            if self.collapsed.contains(&child) {
+                self.uncollapse_recursive(child);
+            }
+        }
+    }
+
     /// Sync tree_cursor to point at the currently selected node.
     fn sync_tree_cursor_to_selected(&mut self) {
         if let Some(sel) = self.selected {
