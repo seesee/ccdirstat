@@ -75,10 +75,10 @@ impl<'a> Widget for TreePanelWidget<'a> {
             let node = self.app.tree.node(node_idx);
             let indent = "  ".repeat(depth);
             let icon = if node.kind == NodeKind::Directory {
-                if self.app.collapsed.contains(&node_idx) {
-                    "▸ "
-                } else {
+                if self.app.expanded.contains(&node_idx) {
                     "▾ "
+                } else {
+                    "▸ "
                 }
             } else if node.kind == NodeKind::Symlink {
                 "⇢ "

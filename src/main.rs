@@ -230,7 +230,14 @@ fn handle_normal_action(app: &mut App, action: Action) {
             ActivePane::Treemap => app.move_selection(1, 0),
             ActivePane::TreePanel => app.move_tree_cursor(1),
         },
-        Action::ZoomIn => app.zoom_in(),
+        Action::ZoomIn => {
+            if app.active_pane == ActivePane::TreePanel {
+                // In tree panel: Enter expands/collapses the selected directory
+                app.toggle_collapse();
+            } else {
+                app.zoom_in();
+            }
+        }
         Action::ZoomOut => app.zoom_out(),
         Action::ToggleTreePanel => {
             if !app.show_tree_panel {

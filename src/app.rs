@@ -47,8 +47,9 @@ pub struct App {
     pub tree_entries: Vec<(usize, usize)>,
     /// Currently highlighted index in tree_entries.
     pub tree_cursor: usize,
-    /// Directories collapsed in the tree panel (node indices).
-    pub collapsed: HashSet<usize>,
+    /// Directories explicitly expanded in the tree panel (node indices).
+    /// Directories are collapsed by default; only those in this set show children.
+    pub expanded: HashSet<usize>,
     pub status_message: Option<String>,
     pub exclude_patterns: Vec<String>,
     pub no_trash: bool,
@@ -96,7 +97,7 @@ impl App {
             top_level_indices: Vec::new(),
             tree_entries: Vec::new(),
             tree_cursor: 0,
-            collapsed: HashSet::new(),
+            expanded: HashSet::new(),
             status_message: None,
             exclude_patterns,
             no_trash,
@@ -337,6 +338,8 @@ impl App {
             if node.kind == NodeKind::Directory {
                 self.zoom_root = sel;
                 self.selected = None;
+                self.expanded.clear();
+                self.tree_entries.clear(); // triggers collapse-all on rebuild
                 self.layout_dirty = true;
             }
         }
@@ -350,6 +353,8 @@ impl App {
         if let Some(p) = parent {
             self.selected = Some(self.zoom_root);
             self.zoom_root = p;
+            self.expanded.clear();
+            self.tree_entries.clear(); // triggers collapse-all on rebuild
             self.layout_dirty = true;
         }
     }
@@ -468,15 +473,15 @@ impl App {
     /// Rebuild the flattened tree entry list for the tree panel.
     pub fn rebuild_tree_entries(&mut self) {
         self.tree_entries.clear();
-        Self::collect_tree_entries_with_collapse(
-            &self.tree, &self.collapsed, self.zoom_root, 0, &mut self.tree_entries, 2000,
+        Self::collect_tree_entries_expanded(
+            &self.tree, &self.expanded, self.zoom_root, 0, &mut self.tree_entries, 2000,
         );
         self.sync_tree_cursor_to_selected();
     }
 
-    fn collect_tree_entries_with_collapse(
+    fn collect_tree_entries_expanded(
         tree: &FileTree,
-        collapsed: &HashSet<usize>,
+        expanded: &HashSet<usize>,
         node: usize,
         depth: usize,
         entries: &mut Vec<(usize, usize)>,
@@ -491,17 +496,17 @@ impl App {
                 break;
             }
             entries.push((child, depth));
-            // Only recurse into directories that are not collapsed
+            // Only recurse into directories that are explicitly expanded
             if tree.node(child).kind == NodeKind::Directory
-                && !collapsed.contains(&child)
-                && depth < 6
+                && expanded.contains(&child)
+                && depth < 20
             {
-                Self::collect_tree_entries_with_collapse(tree, collapsed, child, depth + 1, entries, max);
+                Self::collect_tree_entries_expanded(tree, expanded, child, depth + 1, entries, max);
             }
         }
     }
 
-    /// Toggle collapse state for the directory at (or containing) the tree cursor.
+    /// Toggle expand state for the directory at (or containing) the tree cursor.
     pub fn toggle_collapse(&mut self) {
         let node_idx = match self.tree_entries.get(self.tree_cursor) {
             Some(&(n, _)) => n,
@@ -509,28 +514,26 @@ impl App {
         };
 
         let target = if self.tree.node(node_idx).kind == NodeKind::Directory {
-            // Directory selected: toggle it
             node_idx
         } else {
-            // File selected: toggle its parent
             match self.tree.node(node_idx).parent {
                 Some(p) if p != self.zoom_root => p,
                 _ => return,
             }
         };
 
-        if self.collapsed.contains(&target) {
-            self.collapsed.remove(&target);
+        if self.expanded.contains(&target) {
+            self.expanded.remove(&target);
         } else {
-            self.collapsed.insert(target);
+            self.expanded.insert(target);
         }
 
         self.rebuild_tree_entries();
     }
 
-    /// Recursively collapse or expand a directory and all its subdirectories.
-    /// If the target is collapsed, expands it and all descendants.
-    /// If expanded, collapses it and all descendants.
+    /// Recursively expand or collapse a directory and all its subdirectories.
+    /// If collapsed: expand it and all descendant directories.
+    /// If expanded: collapse it and all descendants.
     pub fn toggle_collapse_recursive(&mut self) {
         let node_idx = match self.tree_entries.get(self.tree_cursor) {
             Some(&(n, _)) => n,
@@ -546,34 +549,34 @@ impl App {
             }
         };
 
-        if self.collapsed.contains(&target) {
-            // Expand: remove target and all descendant dirs from collapsed
-            self.uncollapse_recursive(target);
+        if self.expanded.contains(&target) {
+            // Collapse: remove target and all descendants from expanded
+            self.remove_expanded_recursive(target);
         } else {
-            // Collapse: add target and all descendant dirs to collapsed
-            self.collapse_recursive(target);
+            // Expand: add target and all descendant dirs to expanded
+            self.add_expanded_recursive(target);
         }
 
         self.rebuild_tree_entries();
     }
 
-    fn collapse_recursive(&mut self, node: usize) {
+    fn add_expanded_recursive(&mut self, node: usize) {
         if self.tree.node(node).kind != NodeKind::Directory {
             return;
         }
-        self.collapsed.insert(node);
+        self.expanded.insert(node);
         let children: Vec<usize> = self.tree.node(node).children.clone();
         for child in children {
-            self.collapse_recursive(child);
+            self.add_expanded_recursive(child);
         }
     }
 
-    fn uncollapse_recursive(&mut self, node: usize) {
-        self.collapsed.remove(&node);
+    fn remove_expanded_recursive(&mut self, node: usize) {
+        self.expanded.remove(&node);
         let children: Vec<usize> = self.tree.node(node).children.clone();
         for child in children {
-            if self.collapsed.contains(&child) {
-                self.uncollapse_recursive(child);
+            if self.expanded.contains(&child) {
+                self.remove_expanded_recursive(child);
             }
         }
     }
