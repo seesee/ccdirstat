@@ -2,7 +2,15 @@
 name = "ccdirstat"
 version = "0.1.0"
 edition = "2021"
-description = "A TUI disk usage analyzer with treemap visualization"
+description = "A fast TUI disk usage analyzer with treemap visualization, inspired by WinDirStat"
+license = "MIT"
+authors = ["Chris Carline <chris@carline.org>"]
+repository = "https://github.com/chriscarline/ccdirstat"
+homepage = "https://github.com/chriscarline/ccdirstat"
+keywords = ["disk", "usage", "tui", "treemap", "windirstat"]
+categories = ["command-line-utilities", "filesystem"]
+readme = "README.md"
+rust-version = "1.70"
 
 [dependencies]
 ratatui = "0.29"
