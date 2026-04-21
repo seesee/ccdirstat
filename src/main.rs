@@ -57,6 +57,8 @@ fn run_loop(
     let mut needs_redraw = true;
     let mut last_redraw = Instant::now();
     let scan_redraw_interval = Duration::from_millis(250);
+    let mut last_click: Option<(Instant, u16, u16)> = None;
+    let double_click_threshold = Duration::from_millis(400);
 
     loop {
         if app.should_quit {
@@ -124,7 +126,36 @@ fn run_loop(
                     }
                     match mouse.kind {
                         MouseEventKind::Down(MouseButton::Left) => {
-                            app.handle_mouse_click(mouse.column, mouse.row);
+                            let now = Instant::now();
+                            let is_double = last_click.map(|(t, c, r)| {
+                                now.duration_since(t) < double_click_threshold
+                                    && c == mouse.column && r == mouse.row
+                            }).unwrap_or(false);
+
+                            if is_double {
+                                // Double-click: select then zoom/open
+                                app.handle_mouse_click(mouse.column, mouse.row);
+                                if let Some(idx) = app.active_selected_node() {
+                                    let kind = app.tree.node(idx).kind;
+                                    if kind == ccdirstat::tree::NodeKind::Directory {
+                                        app.selected = Some(idx);
+                                        app.zoom_in();
+                                    } else {
+                                        let path = app.tree.full_path(idx);
+                                        match platform::open_in_default(&path) {
+                                            Ok(_) => app.status_message = Some(format!(
+                                                "Opened {}", app.tree.node(idx).name.to_string_lossy()
+                                            )),
+                                            Err(e) => app.status_message = Some(format!("Cannot open: {}", e)),
+                                        }
+                                    }
+                                }
+                                last_click = None;
+                            } else {
+                                // Single click: select
+                                app.handle_mouse_click(mouse.column, mouse.row);
+                                last_click = Some((now, mouse.column, mouse.row));
+                            }
                             needs_redraw = true;
                         }
                         MouseEventKind::ScrollUp => {
