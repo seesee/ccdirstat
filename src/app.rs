@@ -116,11 +116,14 @@ impl App {
     }
 
     pub fn process_scan_messages(&mut self) {
-        let mut total_processed = 0;
-        let max_per_tick = 10; // max batches per tick (each batch ~512 entries)
+        let start = Instant::now();
+        // Time budget: yield back to the event loop within 15ms so UI stays
+        // responsive at ~60fps input handling even during heavy scanning.
+        let budget = Duration::from_millis(15);
+        let mut any_processed = false;
 
         loop {
-            if total_processed >= max_per_tick {
+            if start.elapsed() >= budget {
                 break;
             }
             match self.scan_rx.try_recv() {
@@ -134,32 +137,29 @@ impl App {
                         node.modified = entry.modified;
                         node.readonly = entry.readonly;
 
-                        // Only propagate size for newly created nodes to avoid
-                        // double-counting if the same path arrives again.
                         if is_new && entry.size > 0 {
                             self.tree.add_size_to_ancestors(node_idx, entry.size);
                         }
                     }
-                    total_processed += 1;
+                    any_processed = true;
                 }
                 Ok(ScanMessage::Error(_)) => {
-                    total_processed += 1;
+                    any_processed = true;
                 }
                 Ok(ScanMessage::Done) => {
                     self.scanning = false;
-                    // Final propagation to ensure consistency
                     self.tree.propagate_sizes();
                     self.force_layout_update();
-                    break;
+                    return;
                 }
                 Err(_) => break,
             }
         }
 
-        if total_processed > 0 && self.scanning {
+        if any_processed && self.scanning {
             let should_update = match self.last_layout_update {
                 None => true,
-                Some(t) => t.elapsed() >= Duration::from_millis(200),
+                Some(t) => t.elapsed() >= Duration::from_millis(250),
             };
             if should_update {
                 self.layout_dirty = true;

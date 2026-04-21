@@ -239,6 +239,14 @@ fn handle_normal_action(app: &mut App, action: Action) {
             }
         }
         Action::ZoomOut => app.zoom_out(),
+        Action::Cancel => {
+            // Esc: close tree panel if open, otherwise do nothing in Normal mode
+            if app.show_tree_panel {
+                app.show_tree_panel = false;
+                app.active_pane = ActivePane::Treemap;
+                app.force_layout_update();
+            }
+        }
         Action::ToggleTreePanel => {
             if !app.show_tree_panel {
                 app.show_tree_panel = true;
