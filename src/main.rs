@@ -244,6 +244,7 @@ fn handle_normal_action(app: &mut App, action: Action) {
             app.force_layout_update();
         }
         Action::ToggleMark => app.toggle_mark(),
+        Action::ToggleCollapse => app.toggle_collapse(),
         Action::Delete => {
             let targets = app.action_targets();
             if !targets.is_empty() {

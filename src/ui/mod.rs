@@ -168,6 +168,7 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
         hints.push(("Bksp", "back"));
     }
     hints.push(("Space", "open"));
+    hints.push(("c", "collapse"));
     hints.push(("y", "yank"));
     hints.push(("d", "del"));
     hints.push(("x", "mark"));

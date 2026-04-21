@@ -2,7 +2,7 @@ use crate::scanner::{spawn_scanner, ScanMessage};
 use crate::tree::{FileTree, NodeKind};
 use crate::treemap::{squarify, LayoutRect};
 use crossbeam_channel::Receiver;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -47,6 +47,8 @@ pub struct App {
     pub tree_entries: Vec<(usize, usize)>,
     /// Currently highlighted index in tree_entries.
     pub tree_cursor: usize,
+    /// Directories collapsed in the tree panel (node indices).
+    pub collapsed: HashSet<usize>,
     pub status_message: Option<String>,
     pub exclude_patterns: Vec<String>,
     pub no_trash: bool,
@@ -94,6 +96,7 @@ impl App {
             top_level_indices: Vec::new(),
             tree_entries: Vec::new(),
             tree_cursor: 0,
+            collapsed: HashSet::new(),
             status_message: None,
             exclude_patterns,
             no_trash,
@@ -465,13 +468,15 @@ impl App {
     /// Rebuild the flattened tree entry list for the tree panel.
     pub fn rebuild_tree_entries(&mut self) {
         self.tree_entries.clear();
-        Self::collect_tree_entries_static(&self.tree, self.zoom_root, 0, &mut self.tree_entries, 500);
-        // Sync cursor
+        Self::collect_tree_entries_with_collapse(
+            &self.tree, &self.collapsed, self.zoom_root, 0, &mut self.tree_entries, 2000,
+        );
         self.sync_tree_cursor_to_selected();
     }
 
-    fn collect_tree_entries_static(
+    fn collect_tree_entries_with_collapse(
         tree: &FileTree,
+        collapsed: &HashSet<usize>,
         node: usize,
         depth: usize,
         entries: &mut Vec<(usize, usize)>,
@@ -486,10 +491,41 @@ impl App {
                 break;
             }
             entries.push((child, depth));
-            if tree.node(child).kind == NodeKind::Directory && depth < 6 {
-                Self::collect_tree_entries_static(tree, child, depth + 1, entries, max);
+            // Only recurse into directories that are not collapsed
+            if tree.node(child).kind == NodeKind::Directory
+                && !collapsed.contains(&child)
+                && depth < 6
+            {
+                Self::collect_tree_entries_with_collapse(tree, collapsed, child, depth + 1, entries, max);
             }
         }
+    }
+
+    /// Toggle collapse state for the directory at (or containing) the tree cursor.
+    pub fn toggle_collapse(&mut self) {
+        let node_idx = match self.tree_entries.get(self.tree_cursor) {
+            Some(&(n, _)) => n,
+            None => return,
+        };
+
+        let target = if self.tree.node(node_idx).kind == NodeKind::Directory {
+            // Directory selected: toggle it
+            node_idx
+        } else {
+            // File selected: toggle its parent
+            match self.tree.node(node_idx).parent {
+                Some(p) if p != self.zoom_root => p,
+                _ => return,
+            }
+        };
+
+        if self.collapsed.contains(&target) {
+            self.collapsed.remove(&target);
+        } else {
+            self.collapsed.insert(target);
+        }
+
+        self.rebuild_tree_entries();
     }
 
     /// Sync tree_cursor to point at the currently selected node.
