@@ -10,7 +10,7 @@ homepage = "https://github.com/seesee/ccdirstat"
 keywords = ["disk", "usage", "tui", "treemap", "windirstat"]
 categories = ["command-line-utilities", "filesystem"]
 readme = "README.md"
-rust-version = "1.70"
+rust-version = "1.85"
 
 [dependencies]
 ratatui = "0.29"
