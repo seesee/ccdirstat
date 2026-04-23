@@ -30,6 +30,44 @@ pub enum ActivePane {
     TreePanel,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeViewMode {
+    Directory,
+    FileTypes,
+}
+
+/// A row in the file-type breakdown view.
+#[derive(Debug, Clone)]
+pub enum TypeEntry {
+    /// A category header: (label, total_size, file_count, is_expanded)
+    Category {
+        label: String,
+        total_size: u64,
+        file_count: usize,
+        expanded: bool,
+    },
+    /// An individual file within an expanded category.
+    File { node_index: usize },
+}
+
+/// Map file extensions to display categories.
+fn file_type_category(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "svg" | "webp" | "ico" | "tiff" | "tif" | "heic" | "heif" | "raw" | "cr2" | "nef" | "avif" => "Images",
+        "mp4" | "mkv" | "avi" | "mov" | "wmv" | "flv" | "webm" | "m4v" | "mpg" | "mpeg" | "3gp" => "Videos",
+        "mp3" | "flac" | "wav" | "aac" | "ogg" | "wma" | "m4a" | "opus" | "aiff" | "alac" => "Audio",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "epub" | "mobi" => "Documents",
+        "zip" | "tar" | "gz" | "bz2" | "xz" | "7z" | "rar" | "zst" | "lz4" | "tgz" | "tbz2" | "cab" | "iso" | "dmg" => "Archives",
+        "rs" | "py" | "js" | "ts" | "jsx" | "tsx" | "go" | "c" | "cpp" | "h" | "hpp" | "java" | "rb" | "php" | "swift" | "kt" | "cs" | "lua" | "sh" | "bash" | "zsh" | "fish" | "pl" | "r" | "scala" | "zig" | "nim" | "v" | "d" | "asm" | "s" => "Source Code",
+        "html" | "htm" | "css" | "scss" | "sass" | "less" | "xml" | "json" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "csv" | "tsv" | "md" | "markdown" | "txt" | "log" | "env" => "Text/Config",
+        "exe" | "dll" | "so" | "dylib" | "a" | "lib" | "o" | "obj" | "wasm" | "class" | "pyc" | "pyo" | "elc" => "Binaries",
+        "sqlite" | "db" | "mdb" | "sql" | "bak" | "dump" => "Databases",
+        "ttf" | "otf" | "woff" | "woff2" | "eot" => "Fonts",
+        _ => "Other",
+    }
+}
+
 pub struct App {
     pub tree: FileTree,
     pub mode: AppMode,
@@ -50,6 +88,14 @@ pub struct App {
     /// Directories explicitly expanded in the tree panel (node indices).
     /// Directories are collapsed by default; only those in this set show children.
     pub expanded: HashSet<usize>,
+    /// Current tree panel view mode.
+    pub tree_view_mode: TreeViewMode,
+    /// File type breakdown entries (built from tree data).
+    pub type_entries: Vec<TypeEntry>,
+    /// Cursor position in type_entries view.
+    pub type_cursor: usize,
+    /// Which category labels are expanded in the type view.
+    pub expanded_categories: HashSet<String>,
     pub status_message: Option<String>,
     pub exclude_patterns: Vec<String>,
     pub no_trash: bool,
@@ -98,6 +144,10 @@ impl App {
             tree_entries: Vec::new(),
             tree_cursor: 0,
             expanded: HashSet::new(),
+            tree_view_mode: TreeViewMode::Directory,
+            type_entries: Vec::new(),
+            type_cursor: 0,
+            expanded_categories: HashSet::new(),
             status_message: None,
             exclude_patterns,
             no_trash,
@@ -602,12 +652,126 @@ impl App {
         self.selected = Some(self.tree_entries[new_pos].0);
     }
 
+    /// Toggle between directory tree and file type breakdown views.
+    pub fn toggle_tree_view_mode(&mut self) {
+        self.tree_view_mode = match self.tree_view_mode {
+            TreeViewMode::Directory => TreeViewMode::FileTypes,
+            TreeViewMode::FileTypes => TreeViewMode::Directory,
+        };
+        if self.tree_view_mode == TreeViewMode::FileTypes {
+            self.rebuild_type_entries();
+        }
+    }
+
+    /// Build the file type breakdown from all files under zoom_root.
+    pub fn rebuild_type_entries(&mut self) {
+        use std::collections::BTreeMap;
+
+        // Collect all files under zoom_root grouped by category
+        let mut categories: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
+        self.collect_files_by_type(self.zoom_root, &mut categories);
+
+        // Sort files within each category by size descending
+        for files in categories.values_mut() {
+            files.sort_by(|&a, &b| self.tree.node(b).size.cmp(&self.tree.node(a).size));
+        }
+
+        // Sort categories by total size descending
+        let mut sorted_cats: Vec<(&'static str, Vec<usize>)> = categories.into_iter().collect();
+        sorted_cats.sort_by(|a, b| {
+            let size_a: u64 = a.1.iter().map(|&n| self.tree.node(n).size).sum();
+            let size_b: u64 = b.1.iter().map(|&n| self.tree.node(n).size).sum();
+            size_b.cmp(&size_a)
+        });
+
+        // Build flat entry list
+        self.type_entries.clear();
+        for (label, files) in &sorted_cats {
+            let total_size: u64 = files.iter().map(|&n| self.tree.node(n).size).sum();
+            let is_expanded = self.expanded_categories.contains(*label);
+            self.type_entries.push(TypeEntry::Category {
+                label: label.to_string(),
+                total_size,
+                file_count: files.len(),
+                expanded: is_expanded,
+            });
+            if is_expanded {
+                for &node_index in files {
+                    self.type_entries.push(TypeEntry::File { node_index });
+                }
+            }
+        }
+
+        // Clamp cursor
+        if self.type_cursor >= self.type_entries.len() && !self.type_entries.is_empty() {
+            self.type_cursor = 0;
+        }
+    }
+
+    fn collect_files_by_type<'a>(&'a self, node: usize, categories: &mut std::collections::BTreeMap<&'static str, Vec<usize>>) {
+        let n = self.tree.node(node);
+        match n.kind {
+            NodeKind::File => {
+                let name = n.name.to_string_lossy();
+                let cat = file_type_category(&name);
+                categories.entry(cat).or_default().push(node);
+            }
+            NodeKind::Directory => {
+                for &child in &n.children {
+                    self.collect_files_by_type(child, categories);
+                }
+            }
+            NodeKind::Symlink => {}
+        }
+    }
+
+    /// Move cursor in the type view.
+    pub fn move_type_cursor(&mut self, delta: i32) {
+        if self.type_entries.is_empty() {
+            return;
+        }
+        let new_pos = (self.type_cursor as i32 + delta)
+            .max(0)
+            .min(self.type_entries.len() as i32 - 1) as usize;
+        self.type_cursor = new_pos;
+    }
+
+    /// Toggle expand on the current category in type view.
+    pub fn toggle_type_category(&mut self) {
+        let label = match self.type_entries.get(self.type_cursor) {
+            Some(TypeEntry::Category { label, .. }) => label.clone(),
+            Some(TypeEntry::File { node_index }) => {
+                // Find the category this file belongs to
+                let name = self.tree.node(*node_index).name.to_string_lossy().to_string();
+                file_type_category(&name).to_string()
+            }
+            None => return,
+        };
+
+        if self.expanded_categories.contains(&label) {
+            self.expanded_categories.remove(&label);
+        } else {
+            self.expanded_categories.insert(label);
+        }
+        self.rebuild_type_entries();
+    }
+
     /// Get the currently selected node, considering active pane.
     pub fn active_selected_node(&self) -> Option<usize> {
         match self.active_pane {
             ActivePane::Treemap => self.selected,
             ActivePane::TreePanel => {
-                self.tree_entries.get(self.tree_cursor).map(|&(n, _)| n)
+                match self.tree_view_mode {
+                    TreeViewMode::Directory => {
+                        self.tree_entries.get(self.tree_cursor).map(|&(n, _)| n)
+                    }
+                    TreeViewMode::FileTypes => {
+                        match self.type_entries.get(self.type_cursor) {
+                            Some(TypeEntry::File { node_index }) => Some(*node_index),
+                            _ => None,
+                        }
+                    }
+                }
             }
         }
     }

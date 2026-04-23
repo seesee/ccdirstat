@@ -160,14 +160,20 @@ fn run_loop(
                         }
                         MouseEventKind::ScrollUp => {
                             match app.active_pane {
-                                ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(-3),
+                                ccdirstat::app::ActivePane::TreePanel => match app.tree_view_mode {
+                                    ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(-3),
+                                    ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(-3),
+                                },
                                 ccdirstat::app::ActivePane::Treemap => app.move_selection(0, -1),
                             }
                             needs_redraw = true;
                         }
                         MouseEventKind::ScrollDown => {
                             match app.active_pane {
-                                ccdirstat::app::ActivePane::TreePanel => app.move_tree_cursor(3),
+                                ccdirstat::app::ActivePane::TreePanel => match app.tree_view_mode {
+                                    ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(3),
+                                    ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(3),
+                                },
                                 ccdirstat::app::ActivePane::Treemap => app.move_selection(0, 1),
                             }
                             needs_redraw = true;
@@ -216,24 +222,38 @@ fn handle_normal_action(app: &mut App, action: Action) {
         Action::Quit => app.should_quit = true,
         Action::MoveUp => match app.active_pane {
             ActivePane::Treemap => app.move_selection(0, -1),
-            ActivePane::TreePanel => app.move_tree_cursor(-1),
+            ActivePane::TreePanel => match app.tree_view_mode {
+                ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(-1),
+                ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(-1),
+            },
         },
         Action::MoveDown => match app.active_pane {
             ActivePane::Treemap => app.move_selection(0, 1),
-            ActivePane::TreePanel => app.move_tree_cursor(1),
+            ActivePane::TreePanel => match app.tree_view_mode {
+                ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(1),
+                ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(1),
+            },
         },
         Action::MoveLeft => match app.active_pane {
             ActivePane::Treemap => app.move_selection(-1, 0),
-            ActivePane::TreePanel => app.move_tree_cursor(-1),
+            ActivePane::TreePanel => match app.tree_view_mode {
+                ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(-1),
+                ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(-1),
+            },
         },
         Action::MoveRight => match app.active_pane {
             ActivePane::Treemap => app.move_selection(1, 0),
-            ActivePane::TreePanel => app.move_tree_cursor(1),
+            ActivePane::TreePanel => match app.tree_view_mode {
+                ccdirstat::app::TreeViewMode::Directory => app.move_tree_cursor(1),
+                ccdirstat::app::TreeViewMode::FileTypes => app.move_type_cursor(1),
+            },
         },
         Action::ZoomIn => {
             if app.active_pane == ActivePane::TreePanel {
-                // In tree panel: Enter expands/collapses the selected directory
-                app.toggle_collapse();
+                match app.tree_view_mode {
+                    ccdirstat::app::TreeViewMode::Directory => app.toggle_collapse(),
+                    ccdirstat::app::TreeViewMode::FileTypes => app.toggle_type_category(),
+                }
             } else {
                 app.zoom_in();
             }
@@ -259,6 +279,7 @@ fn handle_normal_action(app: &mut App, action: Action) {
             app.force_layout_update();
         }
         Action::ToggleMark => app.toggle_mark(),
+        Action::ToggleTypeView => app.toggle_tree_view_mode(),
         Action::ToggleCollapse => app.toggle_collapse(),
         Action::ToggleCollapseRecursive => app.toggle_collapse_recursive(),
         Action::Delete => {

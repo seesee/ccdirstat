@@ -171,6 +171,9 @@ fn draw_nav_hints(frame: &mut Frame, app: &App, area: Rect) {
     hints.push(("y", "yank"));
     hints.push(("d", "del"));
     hints.push(("x", "mark"));
+    if app.show_tree_panel {
+        hints.push(("t", "types"));
+    }
     hints.push(("Tab", "switch"));
     if app.show_tree_panel {
         hints.push(("Esc", "close"));

@@ -23,6 +23,7 @@ pub enum Action {
     BreadcrumbJump(usize),
     ToggleCollapse,
     ToggleCollapseRecursive,
+    ToggleTypeView,
     Rescan,
     Confirm,
     Cancel,
@@ -71,6 +72,7 @@ pub fn key_to_action(key: KeyEvent, in_command_mode: bool) -> Action {
             }
         }
         KeyCode::Char('C') => Action::ToggleCollapseRecursive,
+        KeyCode::Char('t') => Action::ToggleTypeView,
         KeyCode::Char('y') => Action::YankPath,
         KeyCode::Char(':') => Action::OpenCommand,
         KeyCode::Char('/') => Action::OpenSearch,
