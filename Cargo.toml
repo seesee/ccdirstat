@@ -1,7 +1,7 @@
 [package]
 name = "ccdirstat"
 version = "0.2.0"
-edition = "2021"
+edition = "2024"
 description = "A fast TUI disk usage analyzer with treemap visualization, inspired by WinDirStat"
 license = "MIT"
 authors = ["Chris Carline <chris@carline.org>"]
